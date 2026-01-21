@@ -1,0 +1,7 @@
+{
+  "name": "Ethereal Moments",
+  "description": "A cinematic 3D photo sphere experience for preserving and exploring life's most precious moments with immersive 360-degree navigation.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
