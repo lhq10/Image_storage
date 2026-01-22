@@ -8,5 +8,5 @@ export default defineConfig({
   // Thay 'ten-repository' bằng tên repository của bạn trên GitHub
   // Nếu bạn dùng tên repo là 'my-moments' thì base sẽ là '/my-moments/'
   // Để an toàn và linh hoạt nhất, ta dùng './'
-  base: './Image_storage/',
+  base: '/Image_storage/',
 });
