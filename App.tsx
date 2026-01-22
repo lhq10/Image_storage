@@ -1,11 +1,12 @@
 
-import React, { useState, Suspense, useEffect } from 'react';
+import React, { useState, Suspense, useEffect, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera, Environment, Stars } from '@react-three/drei';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Globe } from 'lucide-react';
+import { Globe, MousePointer2 } from 'lucide-react';
 import { INITIAL_PHOTOS } from './constants';
 import { Photo } from './types';
+import * as THREE from 'three';
 
 // Components
 import Header from './components/Header';
@@ -13,6 +14,7 @@ import PhotoSphere from './components/PhotoSphere';
 import PhotoDetailOverlay from './components/PhotoDetailOverlay';
 import UploadModal from './components/UploadModal';
 import GalleryView from './components/GalleryView';
+import GestureController, { GestureData } from './components/GestureController';
 
 const AmbientLight = 'ambientLight' as any;
 const PointLight = 'pointLight' as any;
@@ -25,9 +27,16 @@ const App: React.FC = () => {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('sphere');
+  const [isGestureActive, setIsGestureActive] = useState(false);
+  
+  // Gesture states
+  const controlsRef = useRef<any>(null);
+  const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
+  const [isPointing, setIsPointing] = useState(false);
+  const raycaster = useRef(new THREE.Raycaster());
+  const mouse = useRef(new THREE.Vector2());
 
   useEffect(() => {
-    // Tải dữ liệu từ LocalStorage (ảnh đã upload tạm) + INITIAL_PHOTOS
     const savedPhotos = localStorage.getItem('ethereal_moments_data');
     if (savedPhotos) {
       const localData = JSON.parse(savedPhotos);
@@ -35,16 +44,33 @@ const App: React.FC = () => {
     } else {
       setPhotos(INITIAL_PHOTOS);
     }
-    
     const timer = setTimeout(() => setIsLoading(false), 1000);
     return () => clearTimeout(timer);
   }, []);
 
+  const handleGesture = (data: GestureData) => {
+    setCursorPos(data.cursor);
+    setIsPointing(data.isPointing);
+
+    if (controlsRef.current) {
+      // Apply Rotation
+      if (Math.abs(data.rotationDelta) > 0.01) {
+        controlsRef.current.setAzimuthalAngle(
+          controlsRef.current.getAzimuthalAngle() + data.rotationDelta
+        );
+      }
+
+      // Apply Zoom
+      if (Math.abs(data.zoomDelta) > 0.05) {
+        const cam = controlsRef.current.object;
+        cam.position.z = Math.max(5, Math.min(25, cam.position.z - data.zoomDelta));
+      }
+    }
+  };
+
   const handleLocalUpload = (newPhotos: Photo[]) => {
     const updatedPhotos = [...newPhotos, ...photos];
     setPhotos(updatedPhotos);
-    
-    // Lưu những ảnh mới vào LocalStorage để không mất khi F5 (chỉ trên máy này)
     const currentLocal = JSON.parse(localStorage.getItem('ethereal_moments_data') || '[]');
     localStorage.setItem('ethereal_moments_data', JSON.stringify([...newPhotos, ...currentLocal]));
   };
@@ -72,7 +98,25 @@ const App: React.FC = () => {
         onUploadClick={() => setIsUploadOpen(true)} 
         viewMode={viewMode}
         onViewChange={setViewMode}
+        isGestureActive={isGestureActive}
+        onToggleGesture={() => setIsGestureActive(!isGestureActive)}
       />
+
+      {/* Hand Cursor Overlay */}
+      {isGestureActive && viewMode === 'sphere' && (
+        <motion.div 
+          className="fixed pointer-events-none z-[90] w-12 h-12 border-2 border-primary rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(19,182,236,0.4)]"
+          animate={{ 
+            x: (cursorPos.x + 1) * (window.innerWidth / 2) - 24,
+            y: (-cursorPos.y + 1) * (window.innerHeight / 2) - 24,
+            scale: isPointing ? 1.5 : 1,
+            borderColor: isPointing ? '#ffffff' : '#13b6ec'
+          }}
+          transition={{ type: 'spring', damping: 15, stiffness: 200, mass: 0.5 }}
+        >
+          {isPointing && <div className="w-1 h-1 bg-white rounded-full animate-ping" />}
+        </motion.div>
+      )}
 
       <main className="relative w-full h-full pt-20">
         <AnimatePresence mode="wait">
@@ -92,19 +136,20 @@ const App: React.FC = () => {
                   <PointLight position={[10, 10, 10]} intensity={1} />
                   <Environment preset="city" />
                   
-                  {photos.length > 0 && (
-                    <PhotoSphere 
-                      photos={photos} 
-                      onSelectPhoto={(p) => setSelectedPhoto(p)} 
-                    />
-                  )}
+                  <PhotoSphere 
+                    photos={photos} 
+                    onSelectPhoto={(p) => setSelectedPhoto(p)} 
+                    handCursor={isGestureActive ? cursorPos : null}
+                    isPointing={isPointing}
+                  />
 
                   <OrbitControls 
+                    ref={controlsRef}
                     enablePan={false}
-                    enableZoom={true}
+                    enableZoom={!isGestureActive}
                     minDistance={5}
                     maxDistance={25}
-                    autoRotate={!selectedPhoto}
+                    autoRotate={!selectedPhoto && !isGestureActive}
                     autoRotateSpeed={0.5}
                   />
                 </Suspense>
@@ -127,6 +172,8 @@ const App: React.FC = () => {
         </AnimatePresence>
       </main>
 
+      <GestureController isActive={isGestureActive && viewMode === 'sphere'} onGesture={handleGesture} />
+
       <AnimatePresence>
         {selectedPhoto && (
           <PhotoDetailOverlay 
@@ -147,9 +194,9 @@ const App: React.FC = () => {
       
       <footer className="fixed bottom-0 left-0 w-full px-6 py-4 flex flex-col md:flex-row items-center justify-between text-white/30 text-[10px] uppercase tracking-widest bg-gradient-to-t from-background-dark to-transparent pointer-events-none">
         <div className="pointer-events-auto">
-          <span className="text-primary/50">GitHub Static Mode</span>
+          <span className="text-primary/50">GitHub Vision Pro Mode</span>
         </div>
-        <p className="hidden lg:block">© 2024 Captured on GitHub</p>
+        <p className="hidden lg:block">© 2024 Gesture Navigation Enabled</p>
       </footer>
     </div>
   );
